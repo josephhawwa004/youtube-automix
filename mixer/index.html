@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Smart Song Mixer</title>
-<meta name="claude:search" content="A browser tool that joins several songs into one continuous mix. It trims the silent gaps at the start and end of each track, detects BPM, and blends tracks with smooth or DJ-style bass-swap transitions on the beat. Users search free Creative Commons music or upload files, reorder them, set the transition length, play the result and download it as WAV. Similar to DJ automix software.">
+<meta name="claude:search" content="A browser tool that joins several songs into one continuous mix. It trims the silent gaps at the start and end of each track, detects BPM, and blends tracks with smooth or DJ-style bass-swap transitions on the beat. Users search free Creative Commons music (Openverse) or upload files, reorder them, set the transition length, play the result and download it as WAV. Similar to DJ automix software.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -95,8 +95,7 @@ select{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line
   <div class="panel" id="dropzone">
     <h2>Playlist</h2>
     <form class="search" id="sform"><input id="q" type="search" placeholder="Search songs, artists or genres…" aria-label="Search songs"><button class="pri" type="submit">Search</button></form>
-    <div id="smsg">Free, legal songs from Jamendo (Creative Commons).</div>
-    <details class="key"><summary class="small">Jamendo API key</summary><input id="cid" placeholder="Paste your free client_id" aria-label="Jamendo client_id"></details>
+    <div id="smsg">Free, legal Creative Commons music via Openverse. No account needed.</div>
     <div id="res"></div>
     <div class="drop" id="drop">Drop audio files here or <label for="file">choose from your device</label><input type="file" id="file" accept="audio/*" multiple></div>
     <div id="list"></div>
@@ -302,24 +301,21 @@ $('#dl').onclick=async()=>{if(!mix)return;
   try{await dls.save({filename:'my-mix.wav',data:wav(mix)});say('Mix saved.')}catch(e){say('Not saved: '+(e.message||e))}};
 
 
-const JAMENDO_ID='';
-const cidIn=$('#cid');try{cidIn.value=localStorage.getItem('jamendo_id')||JAMENDO_ID}catch(e){cidIn.value=JAMENDO_ID}
-cidIn.onchange=()=>{try{localStorage.setItem('jamendo_id',cidIn.value.trim())}catch(e){}};
 const smsg=(t,err)=>{const m=$('#smsg');m.textContent=t;m.className=err?'err':''};
 let hits=[];
-$('#sform').onsubmit=async e=>{e.preventDefault();const q=$('#q').value.trim(),id=cidIn.value.trim();if(!q)return;
-  if(!id){smsg('Add your free Jamendo client_id first (open "Jamendo API key" below). Get one at devportal.jamendo.com.',1);cidIn.closest('details').open=true;return}
+$('#sform').onsubmit=async e=>{e.preventDefault();const q=$('#q').value.trim();if(!q)return;
   smsg('Searching…');$('#res').innerHTML='';
-  try{const r=await fetch('https://api.jamendo.com/v3.0/tracks/?format=json&limit=12&audioformat=mp32&include=licenses&client_id='+encodeURIComponent(id)+'&search='+encodeURIComponent(q));
-    const j=await r.json();if(j.headers&&j.headers.status!=='success')throw new Error(j.headers.error_message||'API error');
-    hits=j.results||[];
-    smsg(hits.length?hits.length+' results — tap Add to put a song in the mix.':'No results. Try another word.');
-    $('#res').innerHTML=hits.map((h,i)=>`<div class="hit"><div class="cv">♪</div><div><div class="nm">${esc(h.name)}</div><div class="small">${esc(h.artist_name)} · ${fmt(+h.duration||0)} · CC</div></div><button data-h="${i}">+ Add</button></div>`).join('');
-  }catch(err){smsg(err instanceof TypeError?'Could not reach Jamendo. The Claude preview blocks outside websites; search works once you host this page on your own site.':'Search failed: '+err.message,1)}};
+  try{const r=await fetch('https://api.openverse.org/v1/audio/?page_size=20&category=music&q='+encodeURIComponent(q));
+    if(!r.ok)throw new Error(r.status===429?'Too many searches, wait a minute and try again.':'HTTP '+r.status);
+    const j=await r.json();
+    hits=(j.results||[]).filter(h=>h.url&&(!h.duration||h.duration>45000));
+    smsg(hits.length?hits.length+' results — tap Add to put a song in the mix.':'No results. Try another word (English works best).');
+    $('#res').innerHTML=hits.map((h,i)=>`<div class="hit"><div class="cv">♪</div><div><div class="nm">${esc(h.title||'Untitled')}</div><div class="small">${esc(h.creator||'Unknown')} · ${h.duration?fmt(h.duration/1000):'?'} · CC ${esc(String(h.license||'').toUpperCase())} · ${esc(h.source||'')}</div></div><button data-h="${i}">+ Add</button></div>`).join('');
+  }catch(err){smsg(err instanceof TypeError?'Could not reach Openverse. The Claude preview blocks outside websites; search works on your GitHub site.':'Search failed: '+err.message,1)}};
 $('#res').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const h=hits[+b.dataset.h];b.disabled=true;b.textContent='Loading…';
-  try{const r=await fetch(h.audiodownload_allowed&&h.audiodownload?h.audiodownload:h.audio);const buf=await new OfflineAudioContext(2,1,SR).decodeAudioData(await r.arrayBuffer());
-    if(demo){tracks=[];demo=false}add(h.name+' — '+h.artist_name,buf);list();b.textContent='Added';build()}
-  catch(err){b.disabled=false;b.textContent='+ Add';smsg('Could not load that song: '+err.message,1)}};
+  try{const r=await fetch(h.url);if(!r.ok)throw new Error('HTTP '+r.status);const buf=await new OfflineAudioContext(2,1,SR).decodeAudioData(await r.arrayBuffer());
+    if(demo){tracks=[];demo=false}add((h.title||'Untitled')+' — '+(h.creator||'Unknown'),buf);list();b.textContent='Added';build()}
+  catch(err){b.disabled=false;b.textContent='+ Add';smsg(err instanceof TypeError?'This source does not allow the site to load the song. Try another result.':'Could not load that song: '+err.message,1)}};
 const later=()=>{clearTimeout(timer);timer=setTimeout(build,450)};
 $('#fade').oninput=e=>{$('#fadeo').textContent=e.target.value+' s';later()};
 $('#thr').oninput=e=>{$('#thro').textContent=e.target.value+' dB';clearTimeout(timer);timer=setTimeout(()=>{tracks.forEach(analyse);list();build()},450)};
