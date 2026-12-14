@@ -260,7 +260,7 @@ async function build(){
   const L=mix.getChannelData(0),R=mix.getChannelData(1),mm=new Float32Array(L.length);for(let i=0;i<L.length;i++)mm[i]=(L[i]+R[i])/2;
   peaks=pk(mm,2400);
   segs=P.map(p=>({a:p.start,b:p.end,name:p.t.name,bpm:p.bpm*p.rate}));
-  zones=P.filter(p=>p.fin>0.1).map(p=>({a:p.start,b:p.start+p.fin}));
+  zones=P.filter(p=>p.xin&&p.fin>0.1).map(p=>({a:p.start,b:p.start+p.fin}));
   pos=0;busy=false;$('#play').disabled=false;$('#dl').disabled=false;
   const cut=tracks.reduce((s,t)=>s+t.start+t.buf.duration-t.end,0);
   say(cutMode()?`Auto DJ mix ready: ${fmt(mix.duration)} · best part of ${tracks.length} songs, cut on the bar`:`Mix ready: ${fmt(mix.duration)} · ${tracks.length} tracks · ${cut.toFixed(1)} s of silence removed`);
@@ -298,7 +298,7 @@ function wav(b){const n=b.length,ch=2,ab=new ArrayBuffer(44+n*ch*2),v=new DataVi
 let dls=null;
 (async()=>{try{dls=await window.claude?.use?.('downloads')}catch(e){dls=null}})();
 $('#dl').onclick=async()=>{if(!mix)return;
-  if(!dls){say('Download is not available in this view. Open the page from its claude.ai link.');return}
+  if(!dls){try{const u=URL.createObjectURL(wav(mix)),a=document.createElement('a');a.href=u;a.download='my-mix.wav';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);say('Mix downloaded.')}catch(e){say('Download is not available in this view.')}return}
   try{await dls.save({filename:'my-mix.wav',data:wav(mix)});say('Mix saved.')}catch(e){say('Not saved: '+(e.message||e))}};
 
 
